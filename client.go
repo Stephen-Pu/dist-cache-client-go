@@ -249,6 +249,8 @@ func (c *Client) DownloadWithSizePartial(ctx context.Context, filename, etag str
 // Ideal for block_cache integration where each ReadInBuffer = one chunk.
 // The buffer length is the exact expected chunk size; responses with a
 // different size are rejected.
+// With checksum verification enabled, a chunk without checksum metadata returns
+// ErrChecksumMissing together with its size, and its unverified data is in buf.
 func (c *Client) DownloadChunk(ctx context.Context, filename, etag string, offset int64, buf []byte, opts ...DownloadOption) (int, error) {
 	if err := c.checkClosed(); err != nil {
 		return 0, err

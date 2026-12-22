@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -342,7 +343,7 @@ func TestChecksumMismatchIsRecoverableInPartialDownload(t *testing.T) {
 	assert.ErrorIs(t, chunkErrs[0].Err, ErrChecksumMismatch)
 }
 
-func TestChecksumVerificationAcceptsChunksWithoutChecksum(t *testing.T) {
+func TestChecksumMissingIsReportedSeparately(t *testing.T) {
 	srv := newMockServer(t)
 	defer srv.close()
 
@@ -364,7 +365,6 @@ func TestChecksumVerificationAcceptsChunksWithoutChecksum(t *testing.T) {
 	}
 	srv.mu.Unlock()
 
-	// A client with checksum verification can still read them.
 	reader, err := New(
 		WithServerList([]string{srv.addr}),
 		WithCachePrefix("test/container"),
@@ -374,11 +374,20 @@ func TestChecksumVerificationAcceptsChunksWithoutChecksum(t *testing.T) {
 	require.NoError(t, err)
 	defer reader.Close()
 
+	// DownloadChunk returns the data with the error, so the caller can choose to use it.
+	buf := make([]byte, 1024)
+	n, err := reader.DownloadChunk(context.Background(), "file.bin", "", 1024, buf)
+	assert.ErrorIs(t, err, ErrChecksumMissing)
+	assert.ErrorIs(t, err, ErrChecksumMismatch)
+	assert.Equal(t, len(buf), n)
+	assert.Equal(t, data[1024:2048], buf)
+
 	var downloaded bytes.Buffer
 	_, err = reader.DownloadWithSize(context.Background(), "file.bin", int64(len(data)), &downloaded)
-	require.NoError(t, err)
-	assert.Equal(t, data, downloaded.Bytes())
+	assert.ErrorIs(t, err, ErrChecksumMissing)
+	assert.Zero(t, downloaded.Len())
 
+	// DownloadWithSizePartial reports each chunk as a recoverable error.
 	out := make([]byte, len(data))
 	errCh, wait, err := reader.DownloadWithSizePartial(context.Background(), "file.bin", "", int64(len(data)), sliceWriterAt(out))
 	require.NoError(t, err)
@@ -391,33 +400,34 @@ func TestChecksumVerificationAcceptsChunksWithoutChecksum(t *testing.T) {
 		chunkErrs = append(chunkErrs, ce)
 	}
 	require.NoError(t, <-waitErr)
-	assert.Empty(t, chunkErrs)
-	assert.Equal(t, data, out)
+	require.Len(t, chunkErrs, 4)
+	for _, ce := range chunkErrs {
+		assert.ErrorIs(t, ce.Err, ErrChecksumMissing)
+	}
+	assert.Equal(t, make([]byte, len(data)), out)
 }
 
 func TestValidateChecksum(t *testing.T) {
 	data := []byte("data")
-	valid := metadataWithChecksum(nil, data)
 
 	tests := []struct {
-		name     string
-		metadata map[string][]byte
-		wantErr  bool
+		name         string
+		metadata     map[string][]byte
+		wantMismatch bool
+		wantMissing  bool
 	}{
-		{name: "matching checksum", metadata: valid},
-		{name: "no metadata", metadata: nil},
-		{name: "no checksum metadata", metadata: map[string][]byte{"user-key": []byte("value")}},
-		{name: "different checksum", metadata: metadataWithChecksum(nil, []byte("other")), wantErr: true},
-		{name: "invalid checksum", metadata: map[string][]byte{checksumMetadataKey: []byte("not-a-number")}, wantErr: true},
+		{name: "matching checksum", metadata: metadataWithChecksum(nil, data)},
+		{name: "no metadata", metadata: nil, wantMismatch: true, wantMissing: true},
+		{name: "no checksum metadata", metadata: map[string][]byte{"user-key": []byte("value")}, wantMismatch: true, wantMissing: true},
+		{name: "different checksum", metadata: metadataWithChecksum(nil, []byte("other")), wantMismatch: true},
+		{name: "invalid checksum", metadata: map[string][]byte{checksumMetadataKey: []byte("not-a-number")}, wantMismatch: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := validateChecksum(data, tt.metadata)
-			if tt.wantErr {
-				assert.ErrorIs(t, err, ErrChecksumMismatch)
-			} else {
-				assert.NoError(t, err)
-			}
+			assert.Equal(t, tt.wantMismatch, errors.Is(err, ErrChecksumMismatch))
+			assert.Equal(t, tt.wantMissing, errors.Is(err, ErrChecksumMissing))
+			assert.Equal(t, tt.wantMismatch, err != nil)
 		})
 	}
 }

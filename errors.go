@@ -5,6 +5,7 @@ package dcache
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -25,6 +26,12 @@ var (
 	ErrConnectionFailed      = errors.New("dcache: connection failed")
 	ErrClosed                = errors.New("dcache: client closed")
 	ErrChecksumMismatch      = errors.New("dcache: checksum mismatch")
+
+	// ErrChecksumMissing is returned when checksum verification is enabled and a
+	// chunk has no checksum metadata, for example because it was uploaded by a
+	// client with verification disabled. It wraps ErrChecksumMismatch, so callers
+	// that only check for ErrChecksumMismatch handle both cases the same way.
+	ErrChecksumMissing = fmt.Errorf("%w: missing checksum metadata", ErrChecksumMismatch)
 )
 
 // IsRecoverableNetErr returns true if the error is a network timeout or

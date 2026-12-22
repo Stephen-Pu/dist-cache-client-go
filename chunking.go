@@ -5,6 +5,7 @@ package dcache
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -357,7 +358,9 @@ func (c *Client) downloadSingleChunkToWriter(ctx context.Context, plan chunkPlan
 	}, nil
 }
 
-// downloadSingleChunkToBuffer downloads one chunk into a buffer.
+// downloadSingleChunkToBuffer downloads one chunk into a buffer. If it returns
+// ErrChecksumMissing, the chunk is in the buffer and its size and metadata are
+// returned too.
 func (c *Client) downloadSingleChunkToBuffer(ctx context.Context, plan chunkPlan, buf []byte, dcfg *downloadConfig) (int, map[string][]byte, error) {
 	cn, err := c.connMgr.getConn(ctx, plan.serverAddr)
 	if err != nil {
@@ -416,7 +419,11 @@ func (c *Client) downloadSingleChunkToBuffer(ctx context.Context, plan chunkPlan
 	metadata := protoToByteMap(resp.Metadata)
 	if c.cfg.verifyChecksum {
 		if err := validateChecksum(buf[:dataSize], metadata); err != nil {
-			return 0, nil, fmt.Errorf("download chunk %s: %w", plan.cacheKey, err)
+			err = fmt.Errorf("download chunk %s: %w", plan.cacheKey, err)
+			if errors.Is(err, ErrChecksumMissing) {
+				return dataSize, metadata, err
+			}
+			return 0, nil, err
 		}
 	}
 	return dataSize, metadata, nil

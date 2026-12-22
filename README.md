@@ -48,7 +48,7 @@ Stable entry points consumed by callers:
   `WithMetadata`, `WithTTL`), `DownloadOption` (`WithLock`)
 - Result/error types: `ChunkError`, `FileAttr`, `FileAttrEntry`,
   `ErrNotFound`, `ErrNotFoundGotLock`, `ErrNotFoundAlreadyLocked`,
-    `ErrChecksumMismatch`, `IsRecoverableNetErr`
+    `ErrChecksumMismatch`, `ErrChecksumMissing`, `IsRecoverableNetErr`
 
 Anything not listed above is implementation detail and may change without
 notice.

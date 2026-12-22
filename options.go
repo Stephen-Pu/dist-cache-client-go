@@ -122,7 +122,9 @@ func WithSocketBufferSize(bytes int) Option {
 }
 
 // WithChecksumVerification enables per-chunk CRC32 checksums on uploads and
-// validates them on downloads. Chunks without checksum metadata remain readable.
+// validates them on downloads. A chunk whose checksum does not match returns
+// ErrChecksumMismatch, and a chunk without checksum metadata returns
+// ErrChecksumMissing.
 func WithChecksumVerification(enable bool) Option {
 	return func(c *clientConfig) { c.verifyChecksum = enable }
 }
